@@ -26,7 +26,7 @@ struct DishView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(dish.name).font(.title.weight(.bold))
-                        if !dish.price.isEmpty { Text(dish.price).font(.title3) }
+                        if !dish.price.isEmpty { Text(dish.price.replacingOccurrences(of: " / ", with: "\n")).font(.title3) }
                         if !dish.details.isEmpty { Text(dish.details).foregroundStyle(.secondary) }
                     }
 

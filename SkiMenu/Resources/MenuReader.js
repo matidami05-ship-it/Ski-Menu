@@ -16,6 +16,11 @@
   const BUTTON = /^(?:add(?: to (?:cart|order|bag))?|order(?: now| online)?|view(?: more| details)?|see more|read more|more info|learn more|customize|select|quick view|sold out|popular|new|\+|-|qty|#\d+ most liked|\d+%.*|from|starting at)$/i;
   const NOT_FOOD = /^(?:gift ?cards?|e-?gift.*|delivery(?: fee)?|sub-?total|total|tax|tip|service (?:fee|charge)|cart|checkout|minimum.*|your order.*|search|menu|home|contact.*|about.*|location.*|directions|call.*|reserve.*)$/i;
 
+  // "6-Piece", "1/2 Pound", '12"', "Large": a size of the dish above it, not a dish.
+  const SIZE = /^(?:(?:a|per|by the)\s+)?(?:(?:\d+(?:\s*\/\s*\d+)?(?:\.\d+)?|½|¼|¾|one|two|three|four|six|eight|ten|twelve|half|full|quarter|whole|single|double|triple|small|medium|large|regular|personal|family|kids?|sm|med|lg|reg|xl|x-large|extra large)[\s-]*(?:(?:full|half|whole)[\s-]*)?)?(?:pieces?|pcs?\.?|ct\.?|count|pounds?|lbs?\.?|oz\.?|ounces?|inch(?:es)?|in\.|["”″]|''|cup|bowl|pint|quart|glass|bottle|pitcher|carafe|slices?|order|dozen|rack|slab|tray|pan|stack|size|half|full|quarter|whole|single|double|triple|small|medium|large|regular|personal|family|sm|med|lg|reg|xl|x-large|extra large)\.?$/i;
+  const INCHES = /^\d{1,2}\s?(?:["”″]|''|-?\s?inch(?:es)?)\s+(.+)$/i;
+  const tidy = (s) => s.replace(/^[\s.·•…_|:–—*-]+|[\s.·•…_|:,–—*-]+$/g, "");
+  const isSize = (label, title) => { const t = squash(label).replace(/[\s.·•…_|:–—*-]+$/, ""), m = t.match(INCHES); return SIZE.test(t) || !!(m && title && key(title).includes(key(m[1]))); };
   const squash = (s) => String(s == null ? "" : s).replace(/[\u00a0\u2000-\u200b\u202f\t\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
   function decode(s) {
     return squash(String(s == null ? "" : s).replace(/<[^>]+>/g, " ")
@@ -80,6 +85,7 @@
 
   function splitTail(line) {
     const m = line.match(priceTail);
+    if (m && isSize(m[1])) return { rest: tidy(m[1]), price: cleanPrice(m[2]), size: true };
     if (!m || letters(m[1]) < 3) return null;
     // A bare number only counts as a price when it's a believable one ("Salad 12", not "Route 66 Burger 1").
     if (!priceAny.test(m[2]) && !/market|mkt/i.test(m[2])) {
@@ -103,6 +109,7 @@
     let section = "", last = null;
     const alone = lines.map((l) => priceOnly.test(l) && !/[\p{L}]{4,}/u.test(l.replace(/market|price|small|medium|large|bowl|half|full|glass|bottle|each/gi, "")));
     const tails = lines.map((l, i) => (alone[i] ? null : splitTail(l)));
+    const addSize = (t) => { last.price = squash((last.price ? last.price + " / " : "") + t.rest + " " + t.price); };
     const nAlone = alone.filter(Boolean).length, nTail = tails.filter(Boolean).length;
     if (nAlone + nTail === 0) return [];
 
@@ -115,6 +122,7 @@
       const isHead = (l) => SECTION.test(l);
       const flushDesc = (rows) => { for (const r of rows) { if (isHead(r)) { section = r; last = null; } else if (last && looksLikeText(r)) last.desc = squash(last.desc + " " + r).slice(0, 400); else if (isCaps(r)) { section = r; last = null; } } };
       lines.forEach((l, i) => {
+        if (tails[i] && tails[i].size) { if (buf.length) { last = menu.add(section, { name: buf[0], desc: buf.slice(1).join(" "), price: "" }); buf = []; } if (last) addSize(tails[i]); return; }
         if (tails[i]) { flushDesc(buf); buf = []; const [n, d] = splitName(tails[i].rest); last = menu.add(section, { name: n, desc: d, price: tails[i].price }); return; }
         if (!alone[i]) { buf.push(l); return; }
         if (!buf.length) { if (last && !/\/|\|/.test(last.price)) last.price = squash(last.price + " / " + cleanPrice(l)); return; }
@@ -138,6 +146,7 @@
       const t = tails[i];
       if (t) {
         const rest = t.rest;
+        if (t.size) { if (last) addSize(t); return; }
         // "…sautéed onions and Swiss 14" finishes the dish named on the line above.
         if (last && !last.price && looksLikeText(rest)) { last.desc = squash(last.desc + " " + rest); last.price = t.price; return; }
         const [n, d] = splitName(rest);
@@ -148,7 +157,7 @@
       if (SECTION.test(l)) { section = l; last = null; return; }
       if (last && looksLikeText(l) && !isCaps(l)) { last.desc = squash(last.desc + " " + l).slice(0, 400); return; }
       const next = lines[i + 1] || "";
-      const opensDish = next && !SECTION.test(next) && looksLikeText(next) && !isCaps(next) && (tails[i + 1] || alone[i + 2] || tails[i + 2]);
+      const opensDish = (tails[i + 1] && tails[i + 1].size) || next && !SECTION.test(next) && looksLikeText(next) && !isCaps(next) && (tails[i + 1] || alone[i + 2] || tails[i + 2]);
       if (opensDish) { last = menu.add(section, { name: l, desc: "", price: "" }); return; }
       if (l.length <= 40 && !/[.,!?]$/.test(l) && (isCaps(l) || (tails[i + 1] && !/,/.test(l) && l.split(" ").length <= 3))) { section = l; last = null; return; }
       if (last) last.desc = squash(last.desc + " " + l).slice(0, 400);
@@ -234,7 +243,8 @@
 
   function imageOf(el, base) {
     const bad = /\.svg(?:$|\?)|sprite|icon|logo|placeholder|spacer|pixel|blank\./i;
-    const full = (u) => { try { return u && !/^(data|blob):/.test(u) ? new URL(u, base).href : ""; } catch (e) { return ""; } };
+    // Wix serves tiny crops; the part before /v1/ is the original picture.
+    const full = (u) => { try { return u && !/^(data|blob):/.test(u) ? new URL(u, base).href.replace(/^(https:\/\/static\.wixstatic\.com\/media\/[^/]+)\/v1\/.*$/, "$1") : ""; } catch (e) { return ""; } };
     const biggest = (set) => (set || "").split(/,\s+/).map((p) => p.trim().split(/\s+/)).map(([u, w]) => [u, parseFloat(w) || 1]).filter(([u, w]) => u && w <= 1600).sort((a, b) => b[1] - a[1]).map((p) => p[0])[0];
     for (const im of el.querySelectorAll("img")) {
       if (im.naturalWidth && im.naturalWidth < 60) continue;
@@ -308,8 +318,36 @@
       }
       return null;
     };
+    // The text beside a price, when that row holds just this one price.
+    const labelOf = (n) => {
+      let at = n.parentElement;
+      while (at && at !== doc.body && !tidy(strip(textOf(at)))) at = at.parentElement;
+      return at && at !== doc.body && inside(at).length === 1 ? { row: at, text: tidy(strip(textOf(at))) } : null;
+    };
+    // Sizes listed under a dish: climb to the block that also holds the dish's name, and keep them together.
+    const sized = (n) => {
+      const first = labelOf(n);
+      if (!first || !(isSize(first.text) || INCHES.test(first.text))) return null;
+      for (let up = first.row.parentElement, i = 0; up && up !== doc.body && i < 8; up = up.parentElement, i++) {
+        const mine = inside(up), rows = mine.map(labelOf);
+        if (mine.length > 8 || rows.some((r) => !r)) return null;
+        const labels = new Set(rows.map((r) => key(r.text)));
+        const rest = linesOf(up).filter((l) => letters(strip(l)) >= 3 && !labels.has(key(strip(l))) && !BUTTON.test(l));
+        if (!rest.length) continue;
+        const item = describe(up, base, []);
+        if (labels.has(key(item.name)) || !item.name) { item.name = cleanName(strip(rest[0])); }
+        if (!rows.every((r) => isSize(r.text, item.name))) return null;
+        item.desc = rest.map(strip).filter((l) => key(l) !== key(item.name)).join(" ");
+        item.price = mine.map((x, k) => rows[k].text.replace(INCHES, (m) => m.split(/\s/)[0]) + " " + cleanPrice((squash(x.nodeValue).match(priceAll) || [x.nodeValue])[0])).join(" / ");
+        mine.forEach((x) => used.add(x));
+        return { el: up, item };
+      }
+      return null;
+    };
     for (const n of nodes) {
       if (used.has(n)) continue;
+      const group = sized(n);
+      if (group) { cards.push(group); continue; }
       let el = n.parentElement;
       while (el !== doc.body && letters(strip(textOf(el)).replace(/\b(?:sm|med|lg|small|medium|large|cup|bowl|half|full|glass|bottle|each|from|add|to|cart)\b/gi, "")) < 3) el = el.parentElement;
       if (!el) continue;
@@ -349,10 +387,19 @@
   function sectioned(doc, cards) {
     const menu = new Menu();
     const heads = [...doc.body.querySelectorAll(HEAD + ",[class*=section-title i],[class*=category-title i],[class*=category-name i],[class*=section-name i],caption,summary")]
-      .filter((h) => !cards.some((c) => c.el.contains(h)) && letters(textOf(h)) >= 3 && textOf(h).length <= 50 && !h.closest("footer,nav"));
+      .filter((h) => !cards.some((c) => c.el.contains(h)) && letters(textOf(h)) >= 3 && textOf(h).length <= 50 && !h.closest("header,footer,nav"));
+    // Some builders (Wix) label each group of dishes instead of using headings.
+    const labelled = (el) => {
+      const names = [];
+      for (let at = el.parentElement; at && at !== doc.body; at = at.parentElement) {
+        const name = at.matches("ul,ol,section,[role=list],[role=region],[role=tabpanel]") && squash(at.getAttribute("aria-label"));
+        if (name && letters(name) >= 3 && name.length <= 50 && !/content|slide|gallery|carousel/i.test(name) && !names.some((x) => key(x) === key(name))) names.unshift(name);
+      }
+      return names.slice(-2).join(": ");
+    };
     for (const c of cards) {
-      let s = "";
-      for (const h of heads) { if (h.compareDocumentPosition(c.el) & 4) s = textOf(h); else break; }
+      let s = labelled(c.el);
+      if (!s) for (const h of heads) { if (h.compareDocumentPosition(c.el) & 4) s = textOf(h); else break; }
       menu.add(strip(s), c.item);
     }
     return done(menu);
@@ -374,6 +421,9 @@
       if (/\border(?: online| now)?\b/i.test(text)) s += 2;
       if (/toasttab|square\.site|popmenu|singleplatform|clover\.com|chownow|menufy|slicelife|spoton|bentobox|untappd/i.test(u.host) && !/\/(?:login|account)/.test(u.pathname)) s += 2;
       if (frame && s > 0) s += 2;
+      // Category tabs on a menu page: /menu?menu=salads, /menu/salads
+      const there = u.pathname.replace(/\/$/, ""), now = here.pathname.replace(/\/$/, "");
+      if (u.host === here.host && /menu/i.test(now) && ((there === now && u.search !== here.search && /menu|categ|section|tab/i.test(u.search)) || there.startsWith(now + "/"))) s += 5;
       if (/\b(?:drinks?|wine|beer|cocktails?|dessert|kids|happy hour)\b/i.test(text + " " + path)) s -= s > 3 ? 2 : 0;
       if (/\b(?:catering|careers?|jobs|gift|reserv|events?|part(?:y|ies)|blog|press|contact|privacy|login|merch|shop|allergen|nutrition|facebook|instagram|yelp|tripadvisor)\b/i.test(text + " " + path + " " + u.host)) s -= 6;
       if (pic && !MENU_WORD.test(text + " " + path)) return;
@@ -383,7 +433,7 @@
     };
     doc.querySelectorAll("a[href]").forEach((a) => { if (!/^\s*(#|javascript:|tel:|mailto:)/i.test(a.getAttribute("href"))) push(a.getAttribute("href"), squash(a.textContent) || a.getAttribute("aria-label") || a.title || ""); });
     doc.querySelectorAll("iframe[src],embed[src],object[data]").forEach((f) => push(f.getAttribute("src") || f.getAttribute("data"), f.title || "", true));
-    return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 8);
+    return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 16);
   }
 
   /// Large pictures that are probably photos of the menu itself.
@@ -394,6 +444,32 @@
       const w = im.naturalWidth, h = im.naturalHeight;
       return w >= 600 && h >= 600 && (MENU_WORD.test(label) || (onMenuPage && h > w * 1.15 && w >= 800)) && !im.closest("nav,header,footer");
     }).map((im) => im.currentSrc || im.src).filter((u) => /^https?:/.test(u)))].slice(0, 6);
+  }
+
+  /// Pictures elsewhere on the page whose caption names what they show.
+  function namedPhotos(doc, base) {
+    const out = [];
+    for (const im of doc.images) {
+      const name = squash(im.alt).replace(/\.(?:jpe?g|png|webp)$/i, "");
+      if (letters(name) < 4 || name.length > 80 || im.closest("header,footer,nav") || /logo|icon|banner|exterior|interior/i.test(name)) continue;
+      const box = doc.createElement("div"); box.appendChild(im.cloneNode());
+      const url = imageOf(box, base);
+      if (url) out.push({ name, url });
+    }
+    return out.slice(0, 80);
+  }
+
+  /// Gives dishes without a picture the captioned photo that names them.
+  function attach(sections, photos) {
+    const words = (t) => key(t).split(" ").filter((w) => w.length > 1 && !/^(?:the|and|with|our|of|style)$/.test(w));
+    const list = photos.map((p) => ({ url: p.url, key: key(p.name), words: new Set(words(p.name)) }));
+    for (const s of sections) for (const it of s.items) {
+      if (it.image) continue;
+      const k = key(it.name), w = words(it.name);
+      const hit = list.find((p) => p.key === k) || (w.length >= 2 && list.find((p) => w.every((x) => p.words.has(x)) && p.words.size <= w.length + 2));
+      if (hit) it.image = hit.url;
+    }
+    return sections;
   }
 
   function extractPage() {
@@ -420,7 +496,7 @@
     const uses = {};
     for (const s of best) for (const it of s.items) if (it.image) uses[it.image] = (uses[it.image] || 0) + 1;
     for (const s of best) for (const it of s.items) if (uses[it.image] > 2) it.image = "";
-    return { url: base, title: squash(doc.title), sections: best, count: count(best), links: links(doc, base), pictures: menuPictures(doc, base) };
+    return { url: base, title: squash(doc.title), sections: best, count: count(best), links: links(doc, base), photos: namedPhotos(doc, base), pictures: menuPictures(doc, base) };
   }
 
   /// Scrolls through the page so lazy menus and photos load, then reads it.
@@ -435,13 +511,31 @@
       height = h;
     }
     scrollTo(0, 0);
-    return JSON.stringify(extractPage());
+    const page = extractPage();
+    // Menus split into tabs on one page: open each tab and collect them all.
+    const tabs = [...document.querySelectorAll("[role=tab]:not(a[href]),.menu-select-label")].filter((t) => shown(t) && letters(textOf(t)) >= 3).slice(0, 16);
+    if (tabs.length > 1 && (page.count > 0 || MENU_WORD.test(location.href.replace(/[-_/]/g, " ")))) {
+      const all = [page.sections];
+      const start = location.href;
+      for (const t of tabs) {
+        t.click();
+        await wait(700);
+        if (location.href.split("#")[0] !== start.split("#")[0]) break;
+        const more = extractPage();
+        for (const s of more.sections) if (s.name === "Menu") s.name = textOf(t);
+        all.push(more.sections);
+      }
+      page.sections = merge(all);
+      page.count = count(page.sections);
+    }
+    return JSON.stringify(page);
   }
 
   // MARK: Example photos
 
   // Dish words -> the Wikipedia article whose lead photo shows that dish. Longer phrases win.
   const FOODS = {
+    "cheese fries": "Cheese fries", "breaded mushrooms": "Fried mushrooms", "fried mushrooms": "Fried mushrooms", "toasted ravioli": "Toasted ravioli", "fried ravioli": "Toasted ravioli", "fried cheese ravioli": "Toasted ravioli", "drummies": "Buffalo wing", "chicago dog": "Chicago-style hot dog", "chicago hot dog": "Chicago-style hot dog", "polish": "Maxwell Street Polish", "polish sausage": "Maxwell Street Polish", "chicken nuggets": "Chicken nugget", "breaded shrimp": "Fried shrimp", "nacho": "Nachos", "sicilian pizza": "Sicilian pizza", "tuna sandwich": "Tuna fish sandwich", "red hot": "Hot dog",
     "cheeseburger": "Cheeseburger", "burger": "Hamburger", "hamburger": "Hamburger", "patty melt": "Patty melt", "sliders": "Slider (sandwich)", "veggie burger": "Veggie burger",
     "hot dog": "Hot dog", "chili dog": "Chili dog", "corn dog": "Corn dog", "bratwurst": "Bratwurst", "brat": "Bratwurst", "sausage": "Sausage",
     "club sandwich": "Club sandwich", "blt": "BLT sandwich", "reuben": "Reuben sandwich", "philly": "Cheesesteak", "cheesesteak": "Cheesesteak", "french dip": "French dip", "cuban": "Cuban sandwich", "grilled cheese": "Grilled cheese", "pulled pork": "Pulled pork", "italian beef": "Italian beef", "meatball sub": "Meatball sandwich", "lobster roll": "Lobster roll", "chicken sandwich": "Chicken sandwich", "croque": "Croque monsieur", "panini": "Panini (sandwich)", "gyro": "Gyros", "gyros": "Gyros", "falafel": "Falafel", "shawarma": "Shawarma", "banh mi": "Bánh mì", "sub": "Submarine sandwich", "hoagie": "Submarine sandwich", "sandwich": "Sandwich", "wrap": "Wrap (food)", "sloppy joe": "Sloppy joe", "avocado toast": "Avocado toast",
@@ -464,8 +558,21 @@
   const plain = (s) => " " + String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/’/g, "'").replace(/&/g, " and ").replace(/[^a-z0-9' -]+/g, " ").replace(/\s+/g, " ") + " ";
   const terms = Object.keys(FOODS).sort((a, b) => b.length - a.length).map((k) => [" " + k.replace(/&/g, "and") + " ", FOODS[k]]);
   /// The kind of dish this is ("Al's Smokehouse Burger" -> "Hamburger"), or "" when it isn't clear.
-  function generic(name, desc) {
-    const n = plain(name);
+  function generic(name, desc, section) {
+    const n = plain(name), sec = plain(section);
+    const extra = /\b(?:extra|add|added|ingredients?|toppings?|sauce|dressing|crust|side of|substitute|upgrade)\b/.test(n);
+    // On a pizza menu "Bacon Cheeseburger" is a pizza, not a burger.
+    if (/ pizzas? /.test(sec) && !extra) {
+      const kind = [["hawaiian", "Hawaiian pizza"], ["margherita", "Pizza Margherita"], ["calzone", "Calzone"], ["stromboli", "Stromboli (food)"], ["deep dish", "Chicago-style pizza"], ["stuffed", "Chicago-style pizza"], ["pepperoni", "Pepperoni"]].find(([w]) => n.includes(w));
+      if (kind) return kind[1];
+      return / (?:sicilian|silician) /.test(sec + n) ? "Sicilian pizza" : "Pizza";
+    }
+    const known = named(n, desc);
+    if (known || extra) return known;
+    const kind = [[/ burgers? /, "Hamburger"], [/ wings? /, "Buffalo wing"], [/ (?:hot dogs?|red hots?) /, "Hot dog"], [/ tacos? /, "Taco"], [/ salads? /, / soups? /.test(sec) ? "" : "Salad"], [/ (?:sandwiches|subs|hoagies) /, "Sandwich"], [/ (?:pasta|pastas) /, "Pasta"], [/ omelett?e?s? /, "Omelette"], [/ (?:sushi|rolls|maki) /, "Sushi"]].find(([re]) => re.test(sec));
+    return kind ? kind[1] : "";
+  }
+  function named(n, desc) {
     const multi = terms.find(([k]) => k.trim().includes(" ") && n.includes(k));
     if (multi) return multi[1];
     // Otherwise the last food word names the dish: "Taco Salad" is a salad, "Steak Quesadilla" a quesadilla.
@@ -482,6 +589,6 @@
     readPage, extractPage, parseLines, merge, generic, linesFromBoxes, foods: FOODS,
     parseText: (json) => JSON.stringify(parseLines(JSON.parse(json))),
     parseBoxes: (json) => JSON.stringify(merge(JSON.parse(json).map((page) => parseLines(linesFromBoxes(page))))),
-    mergeJSON: (json) => JSON.stringify(merge(JSON.parse(json))),
+    mergeJSON: (json, photos) => JSON.stringify(attach(merge(JSON.parse(json)), JSON.parse(photos || "[]"))),
   };
 })(globalThis);

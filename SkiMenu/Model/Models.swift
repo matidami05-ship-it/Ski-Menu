@@ -87,8 +87,10 @@ final class Dish {
     }
 
     var amount: Double {
-        let first = price.split(separator: "/").first.map(String.init) ?? price
-        return Double(first.filter { $0.isNumber || $0 == "." }) ?? 0
+        // "6-Piece $12.99 / 12-Piece $20.95" counts as 12.99.
+        guard let sign = price.firstIndex(where: { "$€£".contains($0) }) else { return 0 }
+        let digits = price[price.index(after: sign)...].drop { $0 == " " }.prefix { $0.isNumber || $0 == "." }
+        return Double(String(digits)) ?? 0
     }
 
     func matches(_ query: String) -> Bool {
@@ -122,12 +124,19 @@ struct PageLink: Codable, Hashable {
     var kind: String
 }
 
+/// A picture on the page whose caption names the dish.
+struct PagePhoto: Codable, Hashable {
+    var name: String
+    var url: String
+}
+
 struct PageResult: Codable {
     var url: String
     var title: String
     var sections: [ParsedSection]
     var count: Int
     var links: [PageLink]
+    var photos: [PagePhoto]
     var pictures: [String]
 }
 
@@ -138,14 +147,18 @@ enum MenuStore {
     /// Puts a freshly read menu into a restaurant. Ratings, notes and favorites stay with their dishes.
     static func apply(_ sections: [ParsedSection], to restaurant: Restaurant, replacing: Bool, source: String, context: ModelContext) {
         var existing: [String: Dish] = [:]
-        for dish in restaurant.dishes { existing[TextKey.make(dish.name)] = existing[TextKey.make(dish.name)] ?? dish }
+        // Two sections can list the same name (thin crust and Sicilian "Hawaiian"), so match on the section first.
+        for dish in restaurant.sortedDishes {
+            for key in [dish.section + "|" + TextKey.make(dish.name), TextKey.make(dish.name)] where existing[key] == nil { existing[key] = dish }
+        }
         var used = Set<UUID>()
         var order = replacing ? 0 : (restaurant.dishes.map(\.order).max() ?? -1) + 1
 
         for section in sections {
             for item in section.items {
                 let dish: Dish
-                if let old = existing[TextKey.make(item.name)], !used.contains(old.id) {
+                let name = TextKey.make(item.name)
+                if let old = [existing[section.name + "|" + name], existing[name]].compactMap({ $0 }).first(where: { !used.contains($0.id) }) {
                     dish = old
                     if replacing { dish.order = order }
                 } else {
@@ -164,7 +177,7 @@ enum MenuStore {
                     dish.imageURL = item.image
                     dish.imageData = nil
                 }
-                dish.exampleTitle = MenuEngine.generic(name: dish.name, details: dish.details)
+                dish.exampleTitle = MenuEngine.generic(name: dish.name, details: dish.details, section: dish.section)
             }
         }
 

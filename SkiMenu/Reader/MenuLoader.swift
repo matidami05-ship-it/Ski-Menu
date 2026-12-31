@@ -37,11 +37,12 @@ final class MenuLoader: NSObject, ObservableObject, WKNavigationDelegate {
         var queue: [PageLink] = [PageLink(url: start.absoluteString, text: "", score: 99, kind: "page")]
         var visited = Set<String>()
         var menus: [[ParsedSection]] = []
+        var photos: [PagePhoto] = []
         var source = ""
         var opened = false
-        let deadline = Date().addingTimeInterval(90)
+        let deadline = Date().addingTimeInterval(150)
 
-        while !queue.isEmpty, visited.count < 7, Date() < deadline, !Task.isCancelled {
+        while !queue.isEmpty, visited.count < 18, Date() < deadline, !Task.isCancelled {
             let link = queue.removeFirst()
             guard visited.insert(link.url).inserted, let url = URL(string: link.url) else { continue }
             let total = Self.count(menus)
@@ -69,6 +70,7 @@ final class MenuLoader: NSObject, ObservableObject, WKNavigationDelegate {
                         page = try await MenuEngine.read(webView)
                     }
                     found = page.sections
+                    photos += page.photos
                     if page.count < 4, !page.pictures.isEmpty {
                         phase = .working("Reading the menu pictures…")
                         let scanned = await readPictures(page.pictures.compactMap { URL(string: $0) })
@@ -91,7 +93,7 @@ final class MenuLoader: NSObject, ObservableObject, WKNavigationDelegate {
         }
 
         guard !Task.isCancelled else { phase = .idle; return }
-        let menu = MenuEngine.merge(menus)
+        let menu = MenuEngine.merge(menus, photos: photos)
         guard Self.count([menu]) >= 3 else {
             phase = .failed(opened ? "The website opened, but its menu isn't in a form the app could read." : "The restaurant's website didn't open.")
             return
@@ -113,7 +115,7 @@ final class MenuLoader: NSObject, ObservableObject, WKNavigationDelegate {
             let scanned = await readPictures(page.pictures.compactMap { URL(string: $0) })
             if Self.count([scanned]) > page.count { return scanned }
         }
-        return page.sections
+        return MenuEngine.merge([page.sections], photos: page.photos)
     }
 
     func add(_ sections: [ParsedSection], to restaurant: Restaurant, source: String, context: ModelContext) async {

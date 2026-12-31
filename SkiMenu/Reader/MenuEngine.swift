@@ -32,16 +32,16 @@ enum MenuEngine {
         return (try? JSONDecoder().decode([ParsedSection].self, from: Data(text.utf8))) ?? []
     }
 
-    static func generic(name: String, details: String) -> String {
-        call("generic", [name, details]) ?? ""
+    static func generic(name: String, details: String, section: String) -> String {
+        call("generic", [name, details, section]) ?? ""
     }
 
     static func parse(pages: [[TextBox]]) -> [ParsedSection] {
         sections(call("parseBoxes", [json(pages)]))
     }
 
-    static func merge(_ menus: [[ParsedSection]]) -> [ParsedSection] {
-        sections(call("mergeJSON", [json(menus)]))
+    static func merge(_ menus: [[ParsedSection]], photos: [PagePhoto]) -> [ParsedSection] {
+        sections(call("mergeJSON", [json(menus), json(photos)]))
     }
 
     /// Reads the menu on the page a web view is showing.

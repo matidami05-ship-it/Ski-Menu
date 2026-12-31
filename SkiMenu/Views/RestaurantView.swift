@@ -315,6 +315,8 @@ struct RestaurantView: View {
 
 struct DishRow: View {
     let dish: Dish
+    @ObservedObject private var examples = ExamplePhotos.shared
+    private var hasPhoto: Bool { dish.imageData != nil || examples.image(for: dish.exampleTitle) != nil }
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -326,9 +328,12 @@ struct DishRow: View {
                 DishFacts(dish: dish).padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            DishImage(dish: dish)
-                .frame(width: 104, height: 104)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // No photo, no empty box.
+            if hasPhoto {
+                DishImage(dish: dish)
+                    .frame(width: 104, height: 104)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 12)
@@ -357,8 +362,17 @@ struct DishFacts: View {
     let dish: Dish
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !dish.price.isEmpty {
+                // Each size on its own line.
+                Text(dish.price.replacingOccurrences(of: " / ", with: "\n")).font(.subheadline.weight(.medium))
+            }
+            if dish.isFavorite || dish.rating > 0 || dish.inOrder > 0 { marks }
+        }
+    }
+
+    private var marks: some View {
         HStack(spacing: 10) {
-            if !dish.price.isEmpty { Text(dish.price).font(.subheadline.weight(.medium)) }
             if dish.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Favorite") }
             if dish.rating > 0 { Label("\(dish.rating)", systemImage: "star.fill").foregroundStyle(.secondary) }
             if dish.inOrder > 0 { Text("\(dish.inOrder) in order").foregroundStyle(Color.accentColor).fontWeight(.semibold) }
