@@ -585,7 +585,66 @@
     return hit ? hit[1] : "";
   }
 
+  // MARK: A different photo for each dish, from Wikimedia Commons
+
+  // Names for the same sushi topping; the first match wins, so the specific ones come first.
+  const TOPPINGS = [["ikura", "salmon roe"], ["tobiko", "flying fish roe"], ["masago", "smelt roe"], ["amaebi", "ama ebi", "sweet shrimp"], ["otoro", "chutoro", "toro", "fatty tuna"], ["hokkigai", "hokki", "surf clam"], ["uni", "sea urchin"], ["anago", "sea eel"], ["unagi", "eel"], ["hamachi", "yellowtail"], ["maguro", "tuna"], ["hotate", "scallop"], ["ebi", "shrimp", "prawn"], ["tako", "octopus"], ["ika", "squid"], ["tamago", "egg"], ["saba", "mackerel"], ["tai", "snapper", "sea bream"], ["hirame", "flounder", "fluke"], ["kani", "crab"], ["suzuki", "sea bass"], ["inari"], ["sake", "salmon"]];
+  const INGREDIENTS = "sausage pepperoni mushroom onion pepper pineapple ham bacon chicken beef meatball shrimp spinach olive tomato garlic cheese cheddar mozzarella feta gorgonzola blue avocado egg turkey tuna salmon crab lobster pork lamb steak brisket potato broccoli artichoke eggplant basil pesto jalapeno bean rice corn apple strawberry blueberry chocolate caramel lemon peanut cucumber kale beet walnut anchovy".split(" ");
+  const KINDS = [["pizza"], ["burger", "hamburger", "cheeseburger"], ["sandwich"], ["salad"], ["pasta", "spaghetti", "penne", "linguine"], ["wing", "wings"], ["taco"], ["burrito"], ["soup"], ["omelette", "omelet"], ["curry"], ["steak"], ["wrap"], ["quesadilla"], ["ramen"], ["pancake"], ["waffle"]];
+  const DULL = new Set("a an and the of with in on or our your my by for to style special specials house homemade fresh classic original famous signature supreme deluxe favorite giant large small medium mini jumbo side order piece pieces served choice new world best plate dish combo basket platter".split(" "));
+  const stem = (w) => w.length > 3 ? w.replace(/(?:ies)$/, "y").replace(/([^s])s$/, "$1").replace(/(ch|sh|to)es?$/, "$1") : w;
+  const tokens = (t) => plain(t).replace(/['-]/g, " ").trim().split(/ +/).filter((w) => w && !/^\d+$/.test(w)).map(stem);
+  const has = (title, phrase) => (" " + tokens(title).join(" ") + " ").includes(" " + tokens(phrase).join(" ") + " ");
+
+  /// Searches to try for a dish, best first. Each says which words the photo's title must contain.
+  function photoSearches(name, desc, section) {
+    const n = plain(name), sec = plain(section), out = [];
+    if (/\b(?:extra|add|added|ingredients?|toppings?|dressing|crust|substitute|upgrade)\b/.test(n)) return out;
+    const roll = / (?:rolls?|maki|temaki) /.test(n + " " + sec) && !/ (?:egg|spring|cinnamon|lobster|summer) /.test(n);
+    const japanese = / (?:sushi|sashimi|nigiri|maki|temaki) /.test(n + " " + sec);
+    if (japanese) {
+      const top = TOPPINGS.find((g) => g.some((w) => has(n, w)));
+      const kind = / sashimi /.test(n) || (/ sashimi /.test(sec) && !/ (?:sushi|nigiri) /.test(sec + n)) ? ["sashimi"] : roll && / (?:rolls?|maki) /.test(n) ? ["roll", "maki", "makizushi"] : ["nigiri", "nigirizushi", "sushi", "zushi", "gunkan"];
+      if (top && kind[0] !== "roll") { out.push({ query: any(top) + " " + any(kind.slice(0, 3)), all: [top, kind], like: [], topping: top[0] }); return out; }
+    }
+    const pizza = / pizzas? /.test(sec + " " + n);
+    const kindName = generic(name, desc, section);
+    const words = [...new Set(tokens(name))].filter((w) => !DULL.has(w) && w.length > 2).slice(0, 4);
+    const food = [...new Set(tokens(name + " " + desc))].filter((w) => INGREDIENTS.includes(w));
+    if (pizza && !words.includes("pizza")) words.push("pizza");
+    const sure = kindName || words.some((w) => INGREDIENTS.includes(w)) || japanese;
+    if (sure && (words.length > 1 || (words.length === 1 && named(n, "")))) out.push({ query: words.join(" "), all: words.map((w) => [w]), like: food });
+    const kinds = pizza ? KINDS[0] : KINDS.find((k) => k.some((w) => tokens(name).includes(w))) || KINDS.find((k) => k.some((w) => tokens(kindName).includes(stem(w))));
+    const fill = food.filter((w) => !kinds || !kinds.includes(w)).slice(0, 5);
+    if (kinds && fill.length) out.push({ query: "intitle:" + kinds[0] + " " + any(fill), all: [kinds, fill], like: fill });
+    return out;
+  }
+  const any = (list) => list.length > 1 ? "(" + list.map((w) => w.includes(" ") ? '"' + w + '"' : w).join(" OR ") + ")" : list[0];
+
+  const WRONG = /\b(?:market|stall|sell(?:ing|er)|sale|vendor|farm|field|plant|tree|leaf|leaves|raw|uncooked|dough|logo|sign|signage|neon|menu|packag\w*|box(?:es)?|frozen|machine|museum|painting|drawing|map|poster|costume|cake|factory|shop front|storefront|exterior|interior|building|street|truck|menus|book|label|can|tin|fish market|live|species|specimen|person|people|man|woman|girl|boy|chef|cook(?:ing)? class|preparation|preparing|making|oven|blend\w*|festival|mascot|statue|toy|fake|plastic|replica|model|display|vending|receipt|advert\w*)\b/i;
+  /// The title that best shows the dish and isn't already used on this menu, or "".
+  function pickPhoto(titles, search, used) {
+    let best = "", top = -Infinity;
+    titles.forEach((title, i) => {
+      const t = title.replace(/^File:/, "").replace(/\.\w+$/, "").replace(/\([\d\s]+\)/g, "");
+      if (used.includes(title) || !search.all.every((group) => group.some((w) => has(t, w)))) return;
+      const asked = search.all.flat().join(" ");
+      const wrong = t.match(WRONG);
+      if (wrong && !new RegExp("\\b" + wrong[0], "i").test(asked)) return;
+      const hits = search.like.filter((w) => has(t, w)).length;
+      let score = hits * 2 - i * 0.12 - Math.max(0, tokens(t).length - 6) * 0.15;
+      score -= 2 * ["sandwich", "soup", "salad", "pizza", "burger", "wrap", "maki", "roll", "sashimi", "pasta", "taco", "sauce", "burrito"].filter((w) => has(t, w) && !has(asked, w)).length;
+      if (search.topping) score -= 3 * TOPPINGS.filter((g) => !search.all[0].includes(g[0]) && g.some((w) => !search.all[0].some((x) => x.includes(w)) && has(t, w))).length;
+      else score -= INGREDIENTS.filter((w) => has(t, w) && !search.like.includes(w) && !asked.includes(w)).length * 0.8;
+      if (score > top) { top = score; best = title; }
+    });
+    return best;
+  }
+
   root.SkiMenu = {
+    photoSearches, pickPhoto,
+    photoSearchesJSON: (name, desc, section) => JSON.stringify(photoSearches(name, desc, section)),
+    pickPhotoJSON: (titles, search, used) => pickPhoto(JSON.parse(titles), JSON.parse(search), JSON.parse(used)),
     readPage, extractPage, parseLines, merge, generic, linesFromBoxes, foods: FOODS,
     parseText: (json) => JSON.stringify(parseLines(JSON.parse(json))),
     parseBoxes: (json) => JSON.stringify(merge(JSON.parse(json).map((page) => parseLines(linesFromBoxes(page))))),

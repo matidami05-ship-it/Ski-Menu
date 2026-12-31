@@ -33,7 +33,7 @@ struct DishView: View {
                     order
 
                     Button { web = photoSearch } label: {
-                        Label("See Photos of It Online", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity)
+                        Label("Find a Photo on Google", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -86,14 +86,20 @@ struct DishView: View {
             CameraView { image in if let data = image.jpegData(compressionQuality: 0.9) { setPhoto(data) } }
                 .ignoresSafeArea()
         }
-        .sheet(item: $web) { SafariView(url: $0.url).ignoresSafeArea() }
+        .fullScreenCover(item: $web) { link in
+            PhotoFinderView(start: link.url) { data in setPhoto(data) }
+        }
     }
 
     private var exampleNote: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("This shows what the dish usually looks like. It isn't this restaurant's photo.")
+            Text("This is an example of the dish. It isn't this restaurant's photo.")
             if let page = ExamplePhotos.page(for: dish.exampleTitle) {
-                Link("Photo from Wikipedia: \(dish.exampleTitle)", destination: page)
+                if dish.exampleTitle.hasPrefix("File:") {
+                    Link("Photo: \(dish.exampleCredit.isEmpty ? "see details" : dish.exampleCredit), Wikimedia Commons", destination: page)
+                } else {
+                    Link("Photo from Wikipedia: \(dish.exampleTitle)", destination: page)
+                }
             }
         }
         .font(.footnote)
@@ -120,6 +126,13 @@ struct DishView: View {
                 Button { showCamera = true } label: { Label("Take a Photo", systemImage: "camera") }
             }
             Button { showLibrary = true } label: { Label("Choose a Photo", systemImage: "photo") }
+            if showsExample {
+                Button(role: .destructive) {
+                    dish.exampleTitle = ""
+                    dish.exampleSearched = true
+                    try? context.save()
+                } label: { Label("Wrong Dish? Hide Photo", systemImage: "eye.slash") }
+            }
             if dish.imageData != nil {
                 Button(role: .destructive) {
                     dish.imageData = nil

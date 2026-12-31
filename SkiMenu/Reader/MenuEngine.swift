@@ -36,6 +36,16 @@ enum MenuEngine {
         call("generic", [name, details, section]) ?? ""
     }
 
+    /// Photo searches to try for a dish, best first, as JSON the picker understands.
+    static func photoSearches(name: String, details: String, section: String) -> [PhotoSearch] {
+        guard let text = call("photoSearchesJSON", [name, details, section]) else { return [] }
+        return (try? JSONDecoder().decode([PhotoSearch].self, from: Data(text.utf8))) ?? []
+    }
+
+    static func pickPhoto(_ titles: [String], for search: PhotoSearch, used: [String]) -> String {
+        call("pickPhotoJSON", [json(titles), json(search), json(used)]) ?? ""
+    }
+
     static func parse(pages: [[TextBox]]) -> [ParsedSection] {
         sections(call("parseBoxes", [json(pages)]))
     }
@@ -51,6 +61,13 @@ enum MenuEngine {
         guard let text = value as? String else { throw MenuError.unreadable }
         return try JSONDecoder().decode(PageResult.self, from: Data(text.utf8))
     }
+}
+
+struct PhotoSearch: Codable {
+    var query: String
+    var all: [[String]]
+    var like: [String]
+    var topping: String?
 }
 
 enum MenuError: LocalizedError {

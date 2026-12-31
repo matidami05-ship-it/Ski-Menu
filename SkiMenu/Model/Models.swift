@@ -70,7 +70,10 @@ final class Dish {
     var photoIsMine: Bool = false
     var imageURL: String = ""
     /// Wikipedia article whose photo shows this kind of dish, used when there's no real photo.
+    /// Or "File:…" for a photo of this dish found on Wikimedia Commons.
     var exampleTitle: String = ""
+    var exampleCredit: String = ""
+    var exampleSearched: Bool = false
     var isFavorite: Bool = false
     var rating: Int = 0
     var notes: String = ""
@@ -177,7 +180,7 @@ enum MenuStore {
                     dish.imageURL = item.image
                     dish.imageData = nil
                 }
-                dish.exampleTitle = MenuEngine.generic(name: dish.name, details: dish.details, section: dish.section)
+                if !dish.exampleSearched { dish.exampleTitle = MenuEngine.generic(name: dish.name, details: dish.details, section: dish.section) }
             }
         }
 

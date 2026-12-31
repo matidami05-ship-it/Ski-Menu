@@ -14,12 +14,14 @@ final class MenuLoader: NSObject, ObservableObject, WKNavigationDelegate {
 
     @Published var phase: Phase = .idle
     @Published private(set) var gettingPhotos = false
+    @Published private(set) var photoStatus = ""
 
     private enum Landing { case page, pdf(URL), image(URL) }
 
     private var webView: WKWebView?
     private var waiting: CheckedContinuation<Landing, Error>?
     private var navigation = 0
+    private var photosAgain = false
 
     var isWorking: Bool { if case .working = phase { return true } else { return false } }
 
@@ -138,8 +140,14 @@ final class MenuLoader: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     func fillPhotos(_ restaurant: Restaurant) async {
+        // A menu refreshed while photos are loading has new dishes to look up afterwards.
+        guard !gettingPhotos else { photosAgain = true; return }
         gettingPhotos = true
-        await PhotoFetcher.fill(restaurant)
+        repeat {
+            photosAgain = false
+            photoStatus = "Getting photos…"
+            await PhotoFetcher.fill(restaurant) { self.photoStatus = $0 }
+        } while photosAgain && !Task.isCancelled
         gettingPhotos = false
     }
 

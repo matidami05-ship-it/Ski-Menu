@@ -147,7 +147,7 @@ struct RestaurantView: View {
             Label(text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
         case .idle:
             if loader.gettingPhotos {
-                HStack(spacing: 10) { ProgressView(); Text("Getting photos…") }
+                HStack(spacing: 10) { ProgressView(); Text(loader.photoStatus) }
                     .font(.subheadline).foregroundStyle(.secondary).padding(.top, 12)
             }
         }
@@ -210,7 +210,7 @@ struct RestaurantView: View {
             if let date = restaurant.menuUpdatedAt {
                 Text("Menu read \(date.formatted(date: .abbreviated, time: .omitted)). Dishes and prices can change, so check with the restaurant, especially about allergies.")
             }
-            Text("Photos marked “Example” come from Wikipedia and show that kind of dish, not this restaurant's version.")
+            Text("Photos marked “Example” come from Wikipedia and Wikimedia Commons and show that kind of dish, not this restaurant's version.")
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
